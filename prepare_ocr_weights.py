@@ -16,7 +16,7 @@ three adaptations before it can load them:
      model's output dimension.
 
 Requirements:
-    pip install paddleocr>=3.7.0 onnxruntime pyyaml
+    pip install paddleocr>=3.7.0 onnxruntime onnxoptimizer pyyaml
     (Only the ONNX model files are needed at conversion time; a PaddlePaddle
      install is not required. The models can be fetched with
      ``paddlex`` / ``PaddleOCR(engine='onnxruntime')`` beforehand.)
@@ -41,6 +41,7 @@ import os
 import sys
 
 import onnx
+import onnxoptimizer
 import onnxruntime as ort
 import yaml
 
@@ -83,6 +84,18 @@ def convert(model_dir, out_dir, kind, output_name=None):
         m.graph.node.append(ident)
         m.graph.output[0].name = target
 
+    # Normalize old Paddle-exported ONNX (IR v3 / opset 7) that stores weights as
+    # Constant nodes. ORT's optimizer lifts some of these to graph inputs when
+    # serializing optimized_model_filepath, producing a .ort with ~53 inputs that
+    # stele (which feeds only 'x') cannot load. Convert them to proper initializers
+    # first; this is a no-op for newer models (IR v6) that already use initializers.
+    n_const = sum(1 for n in m.graph.node if n.op_type == "Constant")
+    if n_const:
+        m = onnxoptimizer.optimize(
+            m, ["extract_constant_to_initializer", "eliminate_deadend", "eliminate_unused_initializer"]
+        )
+        print(f"  normalized {n_const} Constant nodes -> initializers", flush=True)
+
     dst_onnx = os.path.join(out_dir, kind + ".onnx")
     dst_ort = os.path.join(out_dir, kind + ".ort")
     onnx.save(m, dst_onnx)
@@ -93,6 +106,10 @@ def convert(model_dir, out_dir, kind, output_name=None):
     opts.optimized_model_filepath = dst_ort
     sess = ort.InferenceSession(dst_onnx, opts, providers=["CPUExecutionProvider"])
     print(f"  .ort outputs: {[o.name for o in sess.get_outputs()]}", flush=True)
+    # stele feeds only 'x'; fail loudly if the .ort still has extra inputs.
+    inputs = [i.name for i in sess.get_inputs()]
+    if inputs != ["x"]:
+        sys.exit(f"ERROR: {dst_ort} has inputs {inputs}, expected only ['x'] — stele cannot load it")
     return sess
 
 
