@@ -20,3 +20,18 @@ stele cannot load. Finally it checks the `.ort` has a single `x` input and that
 the rec output dimension equals `len(character_dict) + 2` (stele's vocab). See
 the script's `--help` for usage. Requires `onnx`, `onnxruntime`, `onnxoptimizer`,
 `pyyaml`.
+
+## Provenance and license
+
+The OCR weights (PP-OCRv6 and the PP-OCRv5 language-specific models) are
+**not trained by this project**. They are converted from the official PaddleOCR
+ONNX models, which are distributed via PaddleX / Hugging Face / ModelScope under
+the **Apache License 2.0** (their model READMEs declare `license: apache-2.0`;
+the PaddleOCR source LICENSE is Apache-2.0). Our conversion only renames graph
+outputs, pre-optimizes into `.ort`, and extracts the character dictionary — the
+model weights themselves are unchanged.
+
+When redistributing these weights (e.g. as Release assets), include the
+upstream attribution and the Apache-2.0 license notice. The original license
+text is available at <http://www.apache.org/licenses/LICENSE-2.0>. The legacy
+`v1.29.0` weights are mirrored from `InfiniFlow/deepdoc` under the same license.
